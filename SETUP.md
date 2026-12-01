@@ -44,6 +44,7 @@ Bind each `env.<NAME>` from Cloudflare **Secrets** (`npx wrangler secret put <NA
 | `CHALLENGE_SECRET` | optional | `secret put` | Optional HMAC signing secret for `/api/challenge` (falls back to a key derived from `ADMIN_BEARER_TOKEN`) |
 | `ENFORCE_ORIGIN` | optional | `[vars]` | Set to `true` to reject `/api/challenge` and `/api/subscribe` requests whose `Origin` header is missing or does not match `CORS_ORIGIN` |
 | `MAX_PENDING_SIGNUPS_PER_HOUR` | optional | `[vars]` | Optional global hourly cap on new pending signups, reactivations, and confirmation resends across all IPs |
+| `CONFIRM_RESEND_COOLDOWN_SEC` | optional | `[vars]` | Minimum seconds between confirmation emails sent to the same pending address (default: `600`; set `0` to disable) |
 | `SITE_URL` | optional | `[vars]` | Website URL for redirects and email links; falls back to `BASE_URL` |
 | `CORS_ORIGIN` | optional | `[vars]` | Allowed origin for `/api/subscribe`; use comma-separated values for multiple origins, and `http://localhost:*` / `http://127.0.0.1:*` for local dev |
 | `SITE_NAME` | optional | `[vars]` | Brand name in emails (default: `Newsletter`) |

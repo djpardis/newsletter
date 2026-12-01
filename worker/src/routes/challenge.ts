@@ -7,6 +7,7 @@ export async function handleChallenge(
   env: Env,
 ): Promise<Response> {
   if (shouldEnforceOrigin(env) && !isOriginAllowed(env, request)) {
+    console.warn("challenge_rejected: origin_not_allowed");
     return Response.json(
       { error: "origin_not_allowed" },
       { status: 403, headers: { "Cache-Control": "no-store" } },

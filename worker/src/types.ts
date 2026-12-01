@@ -52,6 +52,11 @@ export interface Env {
    */
   MAX_PENDING_SIGNUPS_PER_HOUR?: string;
   /**
+   * Minimum seconds between confirmation emails sent to the same pending
+   * address (default: 600). Set to "0" to disable the resend cooldown.
+   */
+  CONFIRM_RESEND_COOLDOWN_SEC?: string;
+  /**
    * Public website URL (no trailing slash). Distinct from `BASE_URL`, which
    * must point at the Worker for confirm/unsubscribe links to resolve.
    * When set, `GET /` on the Worker redirects (301) here, and email footers

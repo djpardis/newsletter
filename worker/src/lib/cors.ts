@@ -3,7 +3,8 @@ import type { Env } from "../types.js";
 function originMatches(pattern: string, origin: string): boolean {
   if (pattern === origin) return true;
   if (pattern.endsWith(":*")) {
-    return origin.startsWith(pattern.slice(0, -1));
+    const prefix = pattern.slice(0, -1);
+    return origin.startsWith(prefix) && /^\d+$/.test(origin.slice(prefix.length));
   }
   return false;
 }

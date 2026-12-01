@@ -7,7 +7,10 @@ import { sendEmail } from "../lib/resend.js";
 import {
   checkGlobalPendingLimit,
   checkSubscribeRateLimit,
+  isConfirmOnCooldown,
+  parseConfirmResendCooldownSec,
   parseMaxPendingPerHour,
+  recordConfirmCooldown,
 } from "../lib/rate-limit.js";
 import { hashMeta } from "../lib/request-meta.js";
 import { confirmEmail, baseUrl, siteUrl } from "../lib/templates.js";
@@ -112,10 +115,12 @@ export async function handleSubscribe(
   const text = await request.text();
   const body = parseJsonBody(text) ?? {};
   if (isHoneypotTriggered(body)) {
+    console.warn("subscribe_rejected: honeypot");
     return Response.json({ ok: true }, { status: 200 });
   }
 
   if (shouldEnforceOrigin(env) && !isOriginAllowed(env, request)) {
+    console.warn("subscribe_rejected: origin_not_allowed");
     return Response.json({ error: "origin_not_allowed" }, { status: 403 });
   }
 
@@ -129,6 +134,7 @@ export async function handleSubscribe(
     meta.ipHash ?? (await sha256Hex(`v1|anon|${request.cf?.colo ?? "na"}`));
   const rl = await checkSubscribeRateLimit(env.SUBSCRIBE_RATE_LIMITER, env.DB, `sub:${rlKey}`, now);
   if (!rl.ok) {
+    console.warn("subscribe_rejected: ip_rate_limited");
     return Response.json(
       { error: "rate_limited", retry_after_sec: rl.retryAfterSec },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
@@ -137,6 +143,7 @@ export async function handleSubscribe(
 
   const challengeOk = await verifyChallenge(env, env.DB, body.challenge, now);
   if (!challengeOk) {
+    console.warn("subscribe_rejected: challenge_failed");
     return Response.json({ error: "challenge_failed" }, { status: 400 });
   }
 
@@ -146,6 +153,7 @@ export async function handleSubscribe(
     request.headers.get("CF-Connecting-IP"),
   );
   if (!turnOk) {
+    console.warn("subscribe_rejected: turnstile_failed");
     return Response.json({ error: "turnstile_failed" }, { status: 400 });
   }
 
@@ -164,12 +172,23 @@ export async function handleSubscribe(
     return Response.json({ ok: true, state: "active" });
   }
 
+  const resendCooldownSec = parseConfirmResendCooldownSec(env);
+  if (
+    existing?.status === "pending" &&
+    (await isConfirmOnCooldown(env.DB, email, resendCooldownSec, now))
+  ) {
+    console.warn("subscribe_suppressed: confirm_cooldown");
+    audit(env.DB, "subscribe_confirm_cooldown", existing.id, null, now).catch(console.error);
+    return Response.json({ ok: true, state: "pending" });
+  }
+
   const globalLimit = await checkGlobalPendingLimit(
     env.DB,
     parseMaxPendingPerHour(env),
     now,
   );
   if (!globalLimit.ok) {
+    console.warn("subscribe_rejected: global_rate_limited");
     return Response.json(
       { error: "rate_limited", retry_after_sec: globalLimit.retryAfterSec },
       { status: 429, headers: { "Retry-After": String(globalLimit.retryAfterSec) } },
@@ -226,6 +245,8 @@ export async function handleSubscribe(
   await rotateConfirmToken(env.DB, subscriberId, tokenHash, now);
   const sent = await sendConfirmEmail(env, email, plainToken);
   if (!sent.ok) return emailFailureResponse(sent.error);
+
+  await recordConfirmCooldown(env.DB, email, resendCooldownSec, now);
 
   if (notifySubscriberEmail) {
     const notify = notifyNewSubscriber(env, notifySubscriberEmail, source);

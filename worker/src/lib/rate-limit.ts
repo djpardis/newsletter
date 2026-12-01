@@ -1,8 +1,52 @@
 import type { Env } from "../types.js";
+import { sha256Hex } from "./crypto.js";
 
 const WINDOW_MS = 60_000;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_SUBSCRIBE_PER_WINDOW = 8;
+const DEFAULT_CONFIRM_RESEND_COOLDOWN_SEC = 600;
+
+export function parseConfirmResendCooldownSec(env: Env): number {
+  const raw = env.CONFIRM_RESEND_COOLDOWN_SEC?.trim();
+  if (raw === undefined || raw === "") return DEFAULT_CONFIRM_RESEND_COOLDOWN_SEC;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return parsed;
+}
+
+export async function isConfirmOnCooldown(
+  db: D1Database,
+  email: string,
+  cooldownSec: number,
+  now: number = Date.now(),
+): Promise<boolean> {
+  if (cooldownSec <= 0) return false;
+  const key = `confirm_cd:${await sha256Hex(`v1|email|${email}`)}`;
+  const row = await db
+    .prepare(`SELECT expires_at FROM rate_limits WHERE bucket_key = ? AND expires_at > ?`)
+    .bind(key, now)
+    .first<{ expires_at: number }>();
+  return row !== null;
+}
+
+export async function recordConfirmCooldown(
+  db: D1Database,
+  email: string,
+  cooldownSec: number,
+  now: number = Date.now(),
+): Promise<void> {
+  if (cooldownSec <= 0) return;
+  const key = `confirm_cd:${await sha256Hex(`v1|email|${email}`)}`;
+  const expiresAt = now + cooldownSec * 1000;
+  await db
+    .prepare(
+      `INSERT INTO rate_limits (bucket_key, hit_count, expires_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET hit_count = hit_count + 1, expires_at = excluded.expires_at`,
+    )
+    .bind(key, expiresAt)
+    .run();
+}
 
 export function parseMaxPendingPerHour(env: Env): number {
   const raw = env.MAX_PENDING_SIGNUPS_PER_HOUR?.trim();
