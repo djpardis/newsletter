@@ -27,5 +27,8 @@
     "typescript-eslint": "^8.31.0",
     "vitest": "^4.1.12",
     "wrangler": "^4.160.0"
+  },
+  "dependencies": {
+    "@djpardis/stamp": "https://github.com/djpardis/stamp/archive/refs/tags/v0.1.1.tar.gz"
   }
 }
