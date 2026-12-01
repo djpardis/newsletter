@@ -1,8 +1,14 @@
 import type { Env } from "../types.js";
 import { audit } from "../lib/audit.js";
+import { verifyChallenge } from "../lib/challenge.js";
+import { isOriginAllowed, shouldEnforceOrigin } from "../lib/cors.js";
 import { sha256Hex, randomTokenHex, uuid } from "../lib/crypto.js";
 import { sendEmail } from "../lib/resend.js";
-import { checkSubscribeRateLimit } from "../lib/rate-limit.js";
+import {
+  checkGlobalPendingLimit,
+  checkSubscribeRateLimit,
+  parseMaxPendingPerHour,
+} from "../lib/rate-limit.js";
 import { hashMeta } from "../lib/request-meta.js";
 import { confirmEmail, baseUrl, siteUrl } from "../lib/templates.js";
 import { verifyTurnstile } from "../lib/turnstile.js";
@@ -109,6 +115,10 @@ export async function handleSubscribe(
     return Response.json({ ok: true }, { status: 200 });
   }
 
+  if (shouldEnforceOrigin(env) && !isOriginAllowed(env, request)) {
+    return Response.json({ error: "origin_not_allowed" }, { status: 403 });
+  }
+
   const email = normalizeEmail(body.email);
   if (!email) {
     return Response.json({ error: "invalid_email" }, { status: 400 });
@@ -123,6 +133,11 @@ export async function handleSubscribe(
       { error: "rate_limited", retry_after_sec: rl.retryAfterSec },
       { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } },
     );
+  }
+
+  const challengeOk = await verifyChallenge(env, env.DB, body.challenge, now);
+  if (!challengeOk) {
+    return Response.json({ error: "challenge_failed" }, { status: 400 });
   }
 
   const turnOk = await verifyTurnstile(
@@ -147,6 +162,18 @@ export async function handleSubscribe(
   if (existing?.status === "active") {
     audit(env.DB, "subscribe_idempotent_active", existing.id, { email }, now).catch(console.error);
     return Response.json({ ok: true, state: "active" });
+  }
+
+  const globalLimit = await checkGlobalPendingLimit(
+    env.DB,
+    parseMaxPendingPerHour(env),
+    now,
+  );
+  if (!globalLimit.ok) {
+    return Response.json(
+      { error: "rate_limited", retry_after_sec: globalLimit.retryAfterSec },
+      { status: 429, headers: { "Retry-After": String(globalLimit.retryAfterSec) } },
+    );
   }
 
   const plainToken = randomTokenHex(32);

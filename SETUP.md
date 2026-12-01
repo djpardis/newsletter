@@ -40,6 +40,10 @@ Bind each `env.<NAME>` from Cloudflare **Secrets** (`npx wrangler secret put <NA
 | `DIGEST_EMAIL` | optional | `[vars]` | Weekly digest recipient; falls back to `NOTIFY_EMAIL` |
 | `RESEND_WEBHOOK_SECRET` | optional | `secret put` | Enables `/api/webhooks/resend` |
 | `TURNSTILE_SECRET_KEY` | optional | `secret put` | Requires Cloudflare Turnstile on subscribe |
+| `CHALLENGE_DIFFICULTY` | optional | `[vars]` | Leading zero bits for the invisible SHA-256 proof-of-work challenge served by `GET /api/challenge` (unset or `0` disables; `14` is a typical default) |
+| `CHALLENGE_SECRET` | optional | `secret put` | Optional HMAC signing secret for `/api/challenge` (falls back to a key derived from `ADMIN_BEARER_TOKEN`) |
+| `ENFORCE_ORIGIN` | optional | `[vars]` | Set to `true` to reject `/api/challenge` and `/api/subscribe` requests whose `Origin` header is missing or does not match `CORS_ORIGIN` |
+| `MAX_PENDING_SIGNUPS_PER_HOUR` | optional | `[vars]` | Optional global hourly cap on new pending signups, reactivations, and confirmation resends across all IPs |
 | `SITE_URL` | optional | `[vars]` | Website URL for redirects and email links; falls back to `BASE_URL` |
 | `CORS_ORIGIN` | optional | `[vars]` | Allowed origin for `/api/subscribe`; use comma-separated values for multiple origins, and `http://localhost:*` / `http://127.0.0.1:*` for local dev |
 | `SITE_NAME` | optional | `[vars]` | Brand name in emails (default: `Newsletter`) |
@@ -59,6 +63,7 @@ Public routes on your Worker (`BASE_URL`). Subscriber flows use token links; adm
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/health` | none | Liveness check |
+| `GET` | `/api/challenge` | none | Fetch an optional invisible SHA-256 proof-of-work challenge |
 | `POST` | `/api/subscribe` | none | Subscribe; see [examples/](examples/) |
 | `GET` | `/api/confirm` | none | Double opt-in confirmation |
 | `GET`, `POST` | `/api/unsubscribe` | none | One-click unsubscribe ([RFC 8058](https://datatracker.ietf.org/doc/html/rfc8058)) |

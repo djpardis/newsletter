@@ -32,6 +32,26 @@ export interface Env {
   /** Allowed origin for CORS (default: mirror request Origin or *) */
   CORS_ORIGIN?: string;
   /**
+   * When "true" or "1", reject /api/challenge and /api/subscribe requests whose
+   * Origin header is missing or does not match CORS_ORIGIN.
+   */
+  ENFORCE_ORIGIN?: string;
+  /**
+   * Leading zero bits required for the invisible SHA-256 proof-of-work
+   * challenge served by GET /api/challenge. Unset or "0" disables the challenge.
+   */
+  CHALLENGE_DIFFICULTY?: string;
+  /**
+   * Optional HMAC signing secret for /api/challenge. Falls back to a
+   * domain-separated key derived from ADMIN_BEARER_TOKEN when unset.
+   */
+  CHALLENGE_SECRET?: string;
+  /**
+   * Optional global hourly cap on new pending signups, reactivations, and
+   * pending confirmation resends across all IPs. Unset or "0" disables the cap.
+   */
+  MAX_PENDING_SIGNUPS_PER_HOUR?: string;
+  /**
    * Public website URL (no trailing slash). Distinct from `BASE_URL`, which
    * must point at the Worker for confirm/unsubscribe links to resolve.
    * When set, `GET /` on the Worker redirects (301) here, and email footers

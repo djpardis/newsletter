@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../types.js";
+import { solveChallenge } from "../lib/challenge.js";
+import { sqliteD1 } from "../test/sqlite-d1.js";
+import worker from "../index.js";
 import { handleSubscribe } from "./subscribe.js";
 
 class MockStatement {
@@ -207,6 +210,194 @@ describe("handleSubscribe", () => {
     expect(body).toEqual({ ok: true, state: "active" });
     expect(fetch).not.toHaveBeenCalled();
     expect(db.runs.some((r) => /INSERT INTO verification_tokens/i.test(r.sql))).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("enforces Origin when ENFORCE_ORIGIN is true", async () => {
+    const { d1 } = sqliteD1();
+    const env: Env = {
+      ...envWithDb(new MockD1()),
+      CORS_ORIGIN: "https://vance.example.com",
+      DB: d1,
+      ENFORCE_ORIGIN: "true",
+    };
+
+    const noOriginSub = await worker.fetch(
+      new Request("https://newsletter.example.com/api/subscribe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "new@example.com" }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(noOriginSub.status).toBe(403);
+    expect(await noOriginSub.json()).toEqual({ error: "origin_not_allowed" });
+
+    const badOriginChal = await worker.fetch(
+      new Request("https://newsletter.example.com/api/challenge", {
+        method: "GET",
+        headers: { Origin: "https://evil.example.com" },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(badOriginChal.status).toBe(403);
+    expect(await badOriginChal.json()).toEqual({ error: "origin_not_allowed" });
+  });
+
+  it("requires a solved single-use proof-of-work challenge when CHALLENGE_DIFFICULTY is set", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ id: "email-1" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const { d1 } = sqliteD1();
+    const d1WithBatch = Object.assign(d1, {
+      async batch(statements: Array<{ run(): Promise<D1Result> }>) {
+        return Promise.all(statements.map((s) => s.run()));
+      },
+    }) as unknown as D1Database;
+    const env: Env = {
+      ...envWithDb(new MockD1()),
+      CHALLENGE_DIFFICULTY: "8",
+      CORS_ORIGIN: "https://vance.example.com",
+      DB: d1WithBatch,
+      ENFORCE_ORIGIN: "true",
+      NOTIFY_EMAIL: undefined,
+    };
+
+    const missingChal = await worker.fetch(
+      new Request("https://newsletter.example.com/api/subscribe", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Origin: "https://vance.example.com",
+        },
+        body: JSON.stringify({ email: "bot@example.com" }),
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(missingChal.status).toBe(400);
+    expect(await missingChal.json()).toEqual({ error: "challenge_failed" });
+    expect(fetch).not.toHaveBeenCalled();
+
+    const chalRes = await worker.fetch(
+      new Request("https://newsletter.example.com/api/challenge", {
+        method: "GET",
+        headers: { Origin: "https://vance.example.com" },
+      }),
+      env,
+      {} as ExecutionContext,
+    );
+    expect(chalRes.status).toBe(200);
+    const chal = (await chalRes.json()) as {
+      required: boolean;
+      salt: string;
+      difficulty: number;
+      expires_at: number;
+      signature: string;
+    };
+    expect(chal.required).toBe(true);
+
+    const nonce = await solveChallenge(chal.salt, chal.difficulty);
+    const solved = { ...chal, nonce };
+
+    const noopCtx = {
+      waitUntil() {},
+      passThroughOnException() {},
+    } as unknown as ExecutionContext;
+    const okRes = await worker.fetch(
+      new Request("https://newsletter.example.com/api/subscribe", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Origin: "https://vance.example.com",
+        },
+        body: JSON.stringify({ email: "human@example.com", source: "site", challenge: solved }),
+      }),
+      env,
+      noopCtx,
+    );
+    expect(okRes.status).toBe(200);
+    expect(await okRes.json()).toEqual({ ok: true, state: "pending" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    const replayRes = await worker.fetch(
+      new Request("https://newsletter.example.com/api/subscribe", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          Origin: "https://vance.example.com",
+        },
+        body: JSON.stringify({ email: "other@example.com", source: "site", challenge: solved }),
+      }),
+      env,
+      noopCtx,
+    );
+    expect(replayRes.status).toBe(400);
+    expect(await replayRes.json()).toEqual({ error: "challenge_failed" });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("enforces MAX_PENDING_SIGNUPS_PER_HOUR across distinct IPs", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ id: "email-1" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const { d1 } = sqliteD1();
+    const d1WithBatch = Object.assign(d1, {
+      async batch(statements: Array<{ run(): Promise<D1Result> }>) {
+        return Promise.all(statements.map((s) => s.run()));
+      },
+    }) as unknown as D1Database;
+    const env: Env = {
+      ...envWithDb(new MockD1()),
+      DB: d1WithBatch,
+      MAX_PENDING_SIGNUPS_PER_HOUR: "2",
+      NOTIFY_EMAIL: undefined,
+    };
+
+    for (let i = 1; i <= 2; i++) {
+      const res = await handleSubscribe(
+        new Request("https://newsletter.example.com/api/subscribe", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "CF-Connecting-IP": `203.0.113.${i}`,
+          },
+          body: JSON.stringify({ email: `u${i}@example.com` }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const capped = await handleSubscribe(
+      new Request("https://newsletter.example.com/api/subscribe", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "CF-Connecting-IP": "203.0.113.99",
+        },
+        body: JSON.stringify({ email: "u3@example.com" }),
+      }),
+      env,
+    );
+    expect(capped.status).toBe(429);
+    expect((await capped.json()) as { error?: string }).toMatchObject({ error: "rate_limited" });
+    expect(fetch).toHaveBeenCalledTimes(2);
     vi.unstubAllGlobals();
   });
 });

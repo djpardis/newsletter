@@ -3,6 +3,7 @@ import { handleSendQueue } from "./routes/queue-consumer.js";
 import { withCors } from "./lib/cors.js";
 import { runCleanup } from "./lib/cleanup.js";
 import { handleAdminDelete } from "./routes/admin.js";
+import { handleChallenge } from "./routes/challenge.js";
 import { handleSubscribe } from "./routes/subscribe.js";
 import { handleConfirm } from "./routes/confirm.js";
 import { handleUnsubscribe } from "./routes/unsubscribe.js";
@@ -37,6 +38,21 @@ export default {
       if (missing.length > 0) {
         console.error("Missing required configuration:", missing.join(", "));
         return Response.json({ error: "missing_config", missing }, { status: 500 });
+      }
+
+      if (path === "/api/challenge") {
+        if (request.method === "OPTIONS") {
+          return withCors(env, request, new Response(null, { status: 204 }));
+        }
+        if (request.method === "GET") {
+          const res = await handleChallenge(request, env);
+          return withCors(env, request, res);
+        }
+        return withCors(
+          env,
+          request,
+          new Response("Method Not Allowed", { status: 405 }),
+        );
       }
 
       if (path === "/api/subscribe") {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { corsHeaders } from "./cors.js";
+import { corsHeaders, isOriginAllowed, shouldEnforceOrigin } from "./cors.js";
 import type { Env } from "../types.js";
 
 function allowOrigin(headers: HeadersInit): string | null {
@@ -38,5 +38,39 @@ describe("corsHeaders", () => {
     );
 
     expect(allowOrigin(headers)).toBe("https://example.com");
+  });
+});
+
+describe("origin enforcement", () => {
+  it("parses ENFORCE_ORIGIN flags", () => {
+    expect(shouldEnforceOrigin({} as Env)).toBe(false);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "false" } as Env)).toBe(false);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "true" } as Env)).toBe(true);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "1" } as Env)).toBe(true);
+  });
+
+  it("matches allowed origins and rejects missing or mismatched origins", () => {
+    const env = { CORS_ORIGIN: "https://example.com,http://localhost:*" } as Env;
+    expect(isOriginAllowed(env, request("https://example.com"))).toBe(true);
+    expect(isOriginAllowed(env, request("http://localhost:8080"))).toBe(true);
+    expect(isOriginAllowed(env, request("https://other.example"))).toBe(false);
+    expect(isOriginAllowed(env, request(undefined))).toBe(false);
+  });
+});
+
+describe("origin enforcement", () => {
+  it("parses ENFORCE_ORIGIN flags", () => {
+    expect(shouldEnforceOrigin({} as Env)).toBe(false);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "false" } as Env)).toBe(false);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "true" } as Env)).toBe(true);
+    expect(shouldEnforceOrigin({ ENFORCE_ORIGIN: "1" } as Env)).toBe(true);
+  });
+
+  it("matches allowed origins and rejects missing or mismatched origins", () => {
+    const env = { CORS_ORIGIN: "https://example.com,http://localhost:*" } as Env;
+    expect(isOriginAllowed(env, request("https://example.com"))).toBe(true);
+    expect(isOriginAllowed(env, request("http://localhost:8080"))).toBe(true);
+    expect(isOriginAllowed(env, request("https://other.example"))).toBe(false);
+    expect(isOriginAllowed(env, request(undefined))).toBe(false);
   });
 });

@@ -8,11 +8,15 @@ function originMatches(pattern: string, origin: string): boolean {
   return false;
 }
 
-function allowedOrigin(configuredOrigin: string, requestOrigin: string | null): string {
-  const origins = configuredOrigin
+function configuredOrigins(configuredOrigin: string | undefined): string[] {
+  return (configuredOrigin ?? "*")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
+}
+
+function allowedOrigin(configuredOrigin: string, requestOrigin: string | null): string {
+  const origins = configuredOrigins(configuredOrigin);
 
   if (origins.includes("*")) {
     return requestOrigin ?? "*";
@@ -23,6 +27,20 @@ function allowedOrigin(configuredOrigin: string, requestOrigin: string | null): 
   }
 
   return origins[0] ?? "*";
+}
+
+export function shouldEnforceOrigin(env: Env): boolean {
+  const raw = env.ENFORCE_ORIGIN?.trim().toLowerCase();
+  return raw === "true" || raw === "1";
+}
+
+export function isOriginAllowed(env: Env, request: Request): boolean {
+  const reqOrigin = request.headers.get("Origin");
+  if (!reqOrigin) return false;
+
+  const origins = configuredOrigins(env.CORS_ORIGIN);
+  if (origins.includes("*")) return true;
+  return origins.some((origin) => originMatches(origin, reqOrigin));
 }
 
 export function corsHeaders(env: Env, request: Request): HeadersInit {

@@ -1,5 +1,50 @@
+import type { Env } from "../types.js";
+
 const WINDOW_MS = 60_000;
+const HOUR_MS = 60 * 60 * 1000;
 const MAX_SUBSCRIBE_PER_WINDOW = 8;
+
+export function parseMaxPendingPerHour(env: Env): number {
+  const raw = env.MAX_PENDING_SIGNUPS_PER_HOUR?.trim();
+  if (!raw) return 0;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return 0;
+  return parsed;
+}
+
+/**
+ * Global hourly cap on new pending signups, reactivations, and confirmation
+ * resends across all IPs. Protects outbound email reputation against
+ * proxy-rotated signup floods.
+ */
+export async function checkGlobalPendingLimit(
+  db: D1Database,
+  maxPerHour: number,
+  now: number = Date.now(),
+): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+  if (maxPerHour <= 0) return { ok: true };
+
+  const windowStart = Math.floor(now / HOUR_MS) * HOUR_MS;
+  const key = `global_pending:${windowStart}`;
+  const expires = windowStart + HOUR_MS * 2;
+
+  const row = await db
+    .prepare(
+      `INSERT INTO rate_limits (bucket_key, hit_count, expires_at)
+       VALUES (?, 1, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET hit_count = hit_count + 1
+       RETURNING hit_count`,
+    )
+    .bind(key, expires)
+    .first<{ hit_count: number }>();
+
+  const count = row?.hit_count ?? 0;
+  if (count > maxPerHour) {
+    const retryAfterSec = Math.ceil((windowStart + HOUR_MS - now) / 1000);
+    return { ok: false, retryAfterSec: Math.max(1, retryAfterSec) };
+  }
+  return { ok: true };
+}
 
 /**
  * Check the subscribe rate limit for a given bucket key.

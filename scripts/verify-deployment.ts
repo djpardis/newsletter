@@ -20,6 +20,7 @@ import { Resolver } from "node:dns/promises";
 import { readFileSync } from "node:fs";
 import { request } from "node:https";
 import type { LookupFunction } from "node:net";
+import { solveChallenge } from "../worker/src/lib/challenge.js";
 
 function option(name: string): string | undefined {
   const i = process.argv.indexOf(`--${name}`);
@@ -130,7 +131,7 @@ if (origin) {
   console.log("! No SITE_URL or --origin, so CORS was not checked");
 }
 
-const subscribe = (payload: Record<string, string>) =>
+const subscribe = (payload: Record<string, unknown>) =>
   send(
     subscribeUrl,
     address,
@@ -143,12 +144,42 @@ const invalid = json(await subscribe({ email: "not-an-email", website: "" }));
 if (invalid.error !== "invalid_email") fail(`Expected invalid_email, got ${JSON.stringify(invalid)}`);
 ok("Server validation rejects an invalid email");
 
+const challengeReply = json(
+  await send(
+    new URL("/api/challenge", base),
+    address,
+    "GET",
+    origin ? { Origin: origin } : {},
+  ),
+);
+let solvedChallenge: Record<string, unknown> | undefined;
+if (challengeReply.required === true) {
+  const salt = String(challengeReply.salt ?? "");
+  const difficulty = Number(challengeReply.difficulty ?? 0);
+  const nonce = await solveChallenge(salt, difficulty);
+  solvedChallenge = {
+    salt,
+    difficulty,
+    expires_at: challengeReply.expires_at,
+    signature: challengeReply.signature,
+    nonce,
+  };
+  ok(`Proof-of-work challenge solved (difficulty ${difficulty})`);
+}
+
 if (!email) {
   console.log("! Pass --email <address> to send a real confirmation email");
   process.exit(0);
 }
 
-const signup = json(await subscribe({ email, website: "", source: "verify-deployment" }));
+const signup = json(
+  await subscribe({
+    email,
+    website: "",
+    source: "verify-deployment",
+    ...(solvedChallenge ? { challenge: solvedChallenge } : {}),
+  }),
+);
 if (signup.ok !== true) fail(`Signup was rejected: ${JSON.stringify(signup)}`);
 ok(
   signup.state === "active"
