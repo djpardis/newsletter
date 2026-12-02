@@ -57,6 +57,15 @@ Bind each `env.<NAME>` from Cloudflare **Secrets** (`npx wrangler secret put <NA
 
 See `.env.example` for a checklist.
 
+## Spam protection
+
+Subscribe endpoints support layered spam protection without requiring a visible CAPTCHA widget:
+
+- **Invisible proof-of-work (`@djpardis/stamp`).** Set `CHALLENGE_DIFFICULTY` to a positive integer (for example `"14"`, range `1` to `22`) to require a single-use SHA-256 proof-of-work challenge from `GET /api/challenge`. The copyable client in [examples/signup-form.js](examples/signup-form.js) and [examples/signup-form.html](examples/signup-form.html) fetches and solves this challenge automatically on submit, and each solved salt is recorded once in D1 `rate_limits` to block replays. Optionally set `CHALLENGE_SECRET` as a Worker secret (if omitted, the Worker derives a domain-separated key from `ADMIN_BEARER_TOKEN`).
+- **Origin enforcement.** Set `ENFORCE_ORIGIN = "true"` to reject `/api/challenge` and `/api/subscribe` requests whose `Origin` header is missing or not listed in `CORS_ORIGIN`.
+- **Rate limits and caps.** Per-IP rate limiting (`SUBSCRIBE_RATE_LIMITER`), per-email confirmation resend cooldowns (`CONFIRM_RESEND_COOLDOWN_SEC`, default `600`), and an optional global hourly pending-signup cap (`MAX_PENDING_SIGNUPS_PER_HOUR`) limit outbound email volume across rotating IPs.
+- **Turnstile.** Set `TURNSTILE_SECRET_KEY` as a Worker secret to require Cloudflare Turnstile verification alongside or instead of proof-of-work.
+
 ## HTTP API
 
 Public routes on your Worker (`BASE_URL`). Subscriber flows use token links; admin routes need `Authorization: Bearer <ADMIN_BEARER_TOKEN>`.

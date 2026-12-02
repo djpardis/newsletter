@@ -23,7 +23,8 @@ A small HTTP API for running your own mailing list: double opt-in signups, one-c
 - **Optional welcome email.** Set `WELCOME_CAMPAIGN_SLUG` to send a reviewed campaign to each subscriber after they confirm.
 - **A default campaign style that you can change.** The starter campaigns in [examples/campaigns/](examples/campaigns/) open with "Hey," and end with a shared footer, and the scripts check new campaigns against that style. Add a `rules.json` to set your own rules, or an empty one to skip the checks ([Campaign style](SETUP.md#campaign-style)).
 - **No open or click tracking.** Opens and clicks are not tracked. Bounces and complaints update subscriber status in D1 only when Resend webhooks are enabled.
-- **You own the list.** Subscriber data stays in your D1 database under your Cloudflare account.
+- **Layered spam protection.** Supports honeypots, per-IP rate limiting, strict origin checks (`ENFORCE_ORIGIN`), invisible single-use SHA-256 proof-of-work challenges via [@djpardis/stamp](https://github.com/djpardis/stamp), per-email resend cooldowns, global hourly pending-signup caps, and optional Cloudflare Turnstile ([Spam protection](SETUP.md#spam-protection)).
+- **You own the list.** Subscriber data remains in your D1 database under your Cloudflare account.
 
 Install, configuration, the HTTP API, and scripts: [SETUP.md](SETUP.md). Production deploy and webhooks: [DEPLOYING.md](DEPLOYING.md).
 
