@@ -49,6 +49,7 @@ Bind each `env.<NAME>` from Cloudflare **Secrets** (`npx wrangler secret put <NA
 | `CORS_ORIGIN` | optional | `[vars]` | Allowed origin for `/api/subscribe`; use comma-separated values for multiple origins, and `http://localhost:*` / `http://127.0.0.1:*` for local dev |
 | `SITE_NAME` | optional | `[vars]` | Brand name in emails (default: `Newsletter`) |
 | `CONFIRM_EMAIL_SUBJECT` | optional | `[vars]` | Confirmation email subject (default: `Confirm your subscription to <SITE_NAME>`) |
+| `SUBJECT_PREFIX` | optional | `[vars]` | Optional prefix prepended to every outbound email subject when not already present (for example `[Example]`) |
 | `CONFIRMED_PAGE_HEADING` | optional | `[vars]` | Title and heading of the page shown after confirming (default: `Confirmed`) |
 | `WELCOME_CAMPAIGN_SLUG` | optional | `[vars]` | Slug of a campaign sent to each subscriber after they confirm (unset: no welcome email). See [Welcome email](#welcome-email) |
 | `REVIEW_EMAIL` | optional | `[vars]` | Recipient of review emails from `request-approval.ts` (default: `REPLY_TO`). See [Review and send by email](#review-and-send-by-email) |

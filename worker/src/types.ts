@@ -15,6 +15,8 @@ export interface Env {
   SITE_NAME?: string;
   /** Confirmation email subject (default: "Confirm your subscription to <SITE_NAME>") */
   CONFIRM_EMAIL_SUBJECT?: string;
+  /** Optional prefix prepended to every outbound email subject (e.g. "[Brand]"). */
+  SUBJECT_PREFIX?: string;
   /** Title and heading of the page shown after confirming (default: "Confirmed") */
   CONFIRMED_PAGE_HEADING?: string;
   /**

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types.js";
-import { sendEmail } from "./resend.js";
+import { formatSubject, sendEmail } from "./resend.js";
 
 const baseEnv: Env = {
   DB: {} as D1Database,
@@ -89,5 +89,36 @@ describe("sendEmail without RESEND_API_KEY", () => {
 
     expect(result).toEqual({ ok: false, error: "resend_not_configured" });
     expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
+describe("sendEmail SUBJECT_PREFIX", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ id: "msg_1" }, { status: 200 })),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("prepends SUBJECT_PREFIX to outbound subjects when configured", async () => {
+    await sendEmail(
+      { ...baseEnv, SUBJECT_PREFIX: "[Example]" },
+      { to: "user@example.com", subject: "Confirm your subscription", text: "Hi", transactional: true },
+    );
+
+    const body = JSON.parse(
+      (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as string,
+    );
+    expect(body.subject).toBe("[Example] Confirm your subscription");
+  });
+
+  it("does not double-prefix subjects that already start with SUBJECT_PREFIX", () => {
+    expect(formatSubject("[Example] Welcome", "[Example]")).toBe("[Example] Welcome");
+    expect(formatSubject("[example] Welcome", "[Example]")).toBe("[example] Welcome");
+    expect(formatSubject("Welcome", undefined)).toBe("Welcome");
   });
 });

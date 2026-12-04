@@ -25,14 +25,28 @@ function isLocalBaseUrl(baseUrl: string | undefined): boolean {
   }
 }
 
+export function formatSubject(subject: string, prefix?: string): string {
+  const cleanPrefix = prefix?.trim();
+  if (!cleanPrefix) return subject;
+  const cleanSubject = subject.trim();
+  if (
+    cleanSubject.toLowerCase().startsWith(cleanPrefix.toLowerCase()) &&
+    (cleanSubject.length === cleanPrefix.length || /^\s/.test(cleanSubject.slice(cleanPrefix.length)))
+  ) {
+    return cleanSubject;
+  }
+  return `${cleanPrefix} ${cleanSubject}`;
+}
+
 export async function sendEmail(
   env: Env,
   input: SendEmailInput,
 ): Promise<SendEmailResult> {
+  const subject = formatSubject(input.subject, env.SUBJECT_PREFIX);
   const payload: Record<string, unknown> = {
     from: env.FROM_EMAIL,
     to: [input.to],
-    subject: input.subject,
+    subject,
     text: input.text,
   };
   if (input.html) payload.html = input.html;
@@ -47,7 +61,7 @@ export async function sendEmail(
     if (isLocalBaseUrl(env.BASE_URL)) {
       console.log("Email not sent because RESEND_API_KEY is not set. Local preview:", {
         to: input.to,
-        subject: input.subject,
+        subject,
         text: input.text,
       });
       return { ok: true, id: "local-preview" };
