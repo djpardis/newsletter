@@ -49,6 +49,12 @@ export interface Env {
    */
   CHALLENGE_SECRET?: string;
   /**
+   * Optional minimum elapsed milliseconds between /api/challenge issuance and
+   * /api/subscribe redemption. When set above "0", /api/challenge signs
+   * `issued_at` and clients should fetch the challenge on load or focus.
+   */
+  CHALLENGE_MIN_AGE_MS?: string;
+  /**
    * Optional global hourly cap on new pending signups, reactivations, and
    * pending confirmation resends across all IPs. Unset or "0" disables the cap.
    */

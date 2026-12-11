@@ -49,13 +49,15 @@ async function solvePowChallenge(apiUrl) {
     );
     for (let i = 0; i < batch; i++) {
       if (hasLeadingZeroBits(new Uint8Array(digests[i]), chal.difficulty)) {
-        return {
+        const sol = {
           salt: chal.salt,
           difficulty: chal.difficulty,
           expires_at: chal.expires_at,
           signature: chal.signature,
           nonce: base + i,
         };
+        if (typeof chal.issued_at === "number") sol.issued_at = chal.issued_at;
+        return sol;
       }
     }
   }

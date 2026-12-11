@@ -101,4 +101,24 @@ describe("proof-of-work challenge", () => {
       ),
     ).toBe(false);
   });
+
+  it("enforces CHALLENGE_MIN_AGE_MS when configured", async () => {
+    const { d1 } = sqliteD1();
+    const env = envWithChallenge({
+      CHALLENGE_DIFFICULTY: "8",
+      CHALLENGE_MIN_AGE_MS: "1500",
+    });
+    const now = 1_800_000_000_000;
+
+    const ch1 = await createChallenge(env, now);
+    if (!ch1.required) throw new Error("expected required challenge");
+    expect(ch1.issued_at).toBe(now);
+    const nonce1 = await solveChallenge(ch1.salt, ch1.difficulty);
+    expect(await verifyChallenge(env, d1, { ...ch1, nonce: nonce1 }, now + 500)).toBe(false);
+
+    const ch2 = await createChallenge(env, now);
+    if (!ch2.required) throw new Error("expected required challenge");
+    const nonce2 = await solveChallenge(ch2.salt, ch2.difficulty);
+    expect(await verifyChallenge(env, d1, { ...ch2, nonce: nonce2 }, now + 2000)).toBe(true);
+  });
 });
