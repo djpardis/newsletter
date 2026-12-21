@@ -1,6 +1,7 @@
 import type { Env } from "../types.js";
 import { authorizeBearer } from "../lib/auth.js";
-import { sendWeeklyDigest } from "../lib/weekly-digest.js";
+import { sendWeeklyDigest, resolveDigestFormat } from "../lib/weekly-digest.js";
+import { parseJsonBody } from "../lib/validation.js";
 
 export async function handleWeeklyDigestTestSend(
   request: Request,
@@ -10,7 +11,12 @@ export async function handleWeeklyDigestTestSend(
     return Response.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const result = await sendWeeklyDigest(env);
+  const raw = await request.text();
+  const body = raw.trim() ? parseJsonBody(raw) : null;
+  const formatOverride =
+    body && typeof body.format === "string" ? resolveDigestFormat(env, body.format) : undefined;
+
+  const result = await sendWeeklyDigest(env, Date.now(), { format: formatOverride });
   if (!result.sent) {
     return Response.json(
       { ok: false, reason: result.reason ?? "send_failed" },
@@ -18,5 +24,5 @@ export async function handleWeeklyDigestTestSend(
     );
   }
 
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, format: result.format });
 }

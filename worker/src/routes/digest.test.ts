@@ -1,50 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../types.js";
+import { sqliteD1 } from "../test/sqlite-d1.js";
 import { handleWeeklyDigestTestSend } from "./digest.js";
 
-class MockStatement {
-  constructor(private readonly sql: string) {}
-
-  bind(..._args: unknown[]): MockStatement {
-    return this;
-  }
-
-  async all<T>(): Promise<D1Result<T>> {
-    let results: unknown[] = [];
-    if (this.sql.includes("GROUP BY status")) {
-      results = [{ status: "active", count: 1 }];
-    }
-    return {
-      results: results as T[],
-      success: true,
-      meta: {
-        duration: 0,
-        size_after: 0,
-        rows_read: 0,
-        rows_written: 0,
-        last_row_id: 0,
-        changed_db: false,
-        changes: 0,
-      },
-    };
-  }
-
-  async first<T>(): Promise<T | null> {
-    return { count: 0 } as T;
-  }
-}
-
-class MockD1 {
-  prepare(sql: string): MockStatement {
-    return new MockStatement(sql);
-  }
-}
-
-function env(overrides: Partial<Env> = {}): Env {
+function env(d1: D1Database, overrides: Partial<Env> = {}): Env {
   return {
     ADMIN_BEARER_TOKEN: "secret",
     BASE_URL: "https://newsletter.example.com",
-    DB: new MockD1() as unknown as D1Database,
+    DB: d1,
     DIGEST_EMAIL: "digest@example.com",
     FROM_EMAIL: "Newsletter <newsletter@example.com>",
     RESEND_API_KEY: "resend",
@@ -53,12 +16,14 @@ function env(overrides: Partial<Env> = {}): Env {
   } as Env;
 }
 
-function request(token = "secret"): Request {
+function request(token = "secret", body?: string): Request {
   return new Request("https://newsletter.example.com/api/admin/weekly-digest/test-send", {
     method: "POST",
     headers: {
       authorization: `Bearer ${token}`,
+      ...(body ? { "content-type": "application/json" } : {}),
     },
+    body,
   });
 }
 
@@ -80,29 +45,49 @@ describe("handleWeeklyDigestTestSend", () => {
   });
 
   it("rejects unauthorized requests", async () => {
-    const res = await handleWeeklyDigestTestSend(request("wrong"), env());
+    const { d1 } = sqliteD1();
+    const res = await handleWeeklyDigestTestSend(request("wrong"), env(d1));
 
     expect(res.status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("sends the digest immediately", async () => {
-    const res = await handleWeeklyDigestTestSend(request(), env());
+  it("sends the plain-text digest by default", async () => {
+    const { d1 } = sqliteD1();
+    const res = await handleWeeklyDigestTestSend(request(), env(d1));
 
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true });
+    expect(await res.json()).toEqual({ ok: true, format: "text" });
     expect(fetch).toHaveBeenCalledOnce();
     const payload = JSON.parse(
       (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as string,
     );
     expect(payload.to).toEqual(["digest@example.com"]);
-    expect(payload.subject).toMatch(/^Example Newsletter \([A-Z][a-z]{2} \d{1,2}, \d{4} - [A-Z][a-z]{2} \d{1,2}, \d{4}\)$/);
+    expect(payload.subject).toMatch(/^Example Newsletter weekly: /);
+    expect(payload.html).toBeUndefined();
+  });
+
+  it("allows an optional format override to preview the HTML template", async () => {
+    const { d1 } = sqliteD1();
+    const res = await handleWeeklyDigestTestSend(
+      request("secret", JSON.stringify({ format: "html" })),
+      env(d1),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, format: "html" });
+    const payload = JSON.parse(
+      (fetch as ReturnType<typeof vi.fn>).mock.calls[0][1].body as string,
+    );
+    expect(payload.html).toContain("<!DOCTYPE html>");
+    expect(payload.text).toBeTruthy();
   });
 
   it("returns a clear error when no recipient is configured", async () => {
+    const { d1 } = sqliteD1();
     const res = await handleWeeklyDigestTestSend(
       request(),
-      env({ DIGEST_EMAIL: undefined, NOTIFY_EMAIL: undefined }),
+      env(d1, { DIGEST_EMAIL: undefined, NOTIFY_EMAIL: undefined }),
     );
 
     expect(res.status).toBe(400);

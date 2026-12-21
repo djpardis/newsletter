@@ -75,6 +75,8 @@ export interface Env {
   SITE_TAGLINE?: string;
   /** Optional recipient for weekly operator digest. Falls back to NOTIFY_EMAIL when unset. */
   DIGEST_EMAIL?: string;
+  /** Optional weekly digest format: "text" (default) or "html" (sends HTML template with text fallback). */
+  DIGEST_FORMAT?: string;
   /** Operator email for subscriber notifications and digest fallback. */
   NOTIFY_EMAIL?: string;
   /** Git SHA injected at deploy time via --var DEPLOY_SHA:$(git rev-parse --short HEAD) */

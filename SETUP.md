@@ -38,6 +38,7 @@ Bind each `env.<NAME>` from Cloudflare **Secrets** (`npx wrangler secret put <NA
 | `BASE_URL` | yes | `[vars]` | Public Worker URL (no trailing slash) |
 | `NOTIFY_EMAIL` | optional | `[vars]` | Operator email on new subscriber or reactivation |
 | `DIGEST_EMAIL` | optional | `[vars]` | Weekly digest recipient; falls back to `NOTIFY_EMAIL` |
+| `DIGEST_FORMAT` | optional | `[vars]` | Weekly digest format: `text` (default) or `html` (HTML template with plain-text fallback) |
 | `RESEND_WEBHOOK_SECRET` | optional | `secret put` | Enables `/api/webhooks/resend` |
 | `TURNSTILE_SECRET_KEY` | optional | `secret put` | Requires Cloudflare Turnstile on subscribe |
 | `CHALLENGE_DIFFICULTY` | optional | `[vars]` | Leading zero bits for the invisible SHA-256 proof-of-work challenge served by `GET /api/challenge` (unset or `0` disables; `14` is a typical default) |
@@ -97,11 +98,16 @@ Honeypot hits, already-active subscribers, and pending confirmation resends do n
 
 ## Weekly operator digest
 
-When `DIGEST_EMAIL` is set, the scheduled Worker sends a plain-text digest every Monday UTC. If unset, it uses `NOTIFY_EMAIL`; if neither is set, no digest is sent.
+When `DIGEST_EMAIL` is set, the scheduled Worker sends a weekly digest every Monday UTC. If unset, it uses `NOTIFY_EMAIL`; if neither is set, no digest is sent.
 
-Subject format: `<Site Name> (<Start date> - <End date>)`.
+Plain text is the default format (`DIGEST_FORMAT = "text"`). Set `DIGEST_FORMAT = "html"` to send the built-in HTML template alongside a plain-text fallback. You can also preview either format without changing config by sending `{"format":"html"}` or `{"format":"text"}` to `POST /api/admin/weekly-digest/test-send`.
 
-The digest covers the previous 7 days: new and reactivated subscribers, unsubscribes, bounces, complaints, net change, status totals, campaigns with sent/failed counts, top sources, and pending confirmations older than 48 hours.
+Subject format:
+
+- Active weeks: `<Site Name> weekly: <+net> net, <active> active[, <N> to review] (<Start> - <End>)`
+- Quiet weeks (no confirmed signups, pending signups, unsubscribes, bounces, complaints, or campaigns): `<Site Name> weekly: quiet week, <active> active (<Start> - <End>)`
+
+On quiet weeks, the message is a short two-line heartbeat showing active count, 30-day net change, and the last issue sent. On active weeks, the top lines summarize active count, 7-day and 30-day net changes, weekly counts, and the last issue sent. Confirmed signups are counted separately from pending confirmations, so unconfirmed signups never inflate net active growth. Empty sections and zero lines are omitted, pending signups include email, source, and age, and `Needs attention` (stale pending confirmations older than 48 hours, bounces, and complaints) appears first when non-empty.
 
 Gmail and Googlemail addresses are shown in canonical form (dots and `+tag` aliases removed from the local part).
 
